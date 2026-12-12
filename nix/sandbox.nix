@@ -1,4 +1,4 @@
-{ pkgs }:
+{ pkgs, delegationGate }:
 let
   inherit (pkgs) lib;
 
@@ -110,11 +110,27 @@ let
     cwdRules=""
     if [ -n "$real" ] && safe_root "$real"; then cwdRules=" (subpath \"$real\")"; fi
   '';
+  # The two-key stand-down from tool-sandbox: inside an outer sandbox that forbids nesting and
+  # sets SANDBOX_DELEGATED=1, run the tool on the checked root with a scrubbed environment.
+  standDown = { bound, mktemp, env }: ''
+    rc=0; ${delegationGate { inherit name; }}/bin/${name}-delegation-gate || rc=$?
+    case $rc in
+      0)
+        if ${bound}; then cd "$real" || exit 1
+        else empty="$(${mktemp} -d)" && cd "$empty" || exit 1; fi
+        scratch="$(${mktemp} -d)" || exit 1
+        exec ${env} -i HOME="$scratch" TMPDIR="$scratch" ${binary} "''${final[@]}"
+        ;;
+      1) ;;
+      *) exit "$rc" ;;
+    esac
+  '';
 in
 if pkgs.stdenv.hostPlatform.isLinux then
   pkgs.writeShellScriptBin name ''
     ${cwdGuard}
     ${lib.replaceStrings [ "parse" ] [ parseRoot ] linuxRoot}
+    ${standDown { bound = "[ \"\${#binds[@]}\" -gt 0 ]"; mktemp = "${pkgs.coreutils}/bin/mktemp"; env = "${pkgs.coreutils}/bin/env"; }}
     exec ${pkgs.bubblewrap}/bin/bwrap \
       --ro-bind /nix/store /nix/store \
       --dev /dev --proc /proc --tmpfs /tmp \
@@ -127,6 +143,7 @@ else if pkgs.stdenv.hostPlatform.isDarwin then
   pkgs.writeShellScriptBin name ''
     ${cwdGuard}
     ${lib.replaceStrings [ "parse" ] [ parseRoot ] darwinRoot}
+    ${standDown { bound = "[ -n \"$cwdRules\" ]"; mktemp = "/usr/bin/mktemp"; env = "/usr/bin/env"; }}
     profile=$(cat ${seatbelt})
     [ -n "$cwdRules" ] && profile="$profile
     (allow file-read*$cwdRules)"
