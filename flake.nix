@@ -185,7 +185,7 @@
             let
               tool = pkgs.writeShellScript "standdown-tool" ''
                 [ -z "''${STANDDOWN_CANARY-}" ] || { echo "kept the caller's environment" >&2; exit 3; }
-                [ "$PWD" = "$1" ] || { echo "ran in $PWD, not the root $1" >&2; exit 4; }
+                [ "$PWD" = "$2" ] || { echo "ran in $PWD, not the root $2" >&2; exit 4; }
                 echo ran
               '';
               w = "${mkSandbox pkgs { name = "standdown"; binary = "${tool}"; cwdMode = "required"; }}/bin/standdown";
@@ -193,10 +193,11 @@
             in
             pkgs.runCommand "sandbox-stands-down" { } ''
               fail() { echo "sandbox-stands-down: $*" >&2; exit 1; }
-              mkdir work && cd work && root="$(pwd -P)"
-              [ "$(SANDBOX_DELEGATED=1 STANDDOWN_CANARY=1 ${deny} ${w} "$root")" = ran ] || fail "no stand-down under the filter"
-              ! ${deny} ${w} "$root" >/dev/null 2>&1 || fail "ran under the filter without the signal"
-              set +e; SANDBOX_DELEGATED=1 ${w} "$root" >/dev/null 2>&1; rc=$?; set -e
+              # Run from outside the root, so only the wrapper's own cd can land the tool in it.
+              mkdir work elsewhere && root="$(cd work && pwd -P)" && cd elsewhere
+              [ "$(SANDBOX_DELEGATED=1 STANDDOWN_CANARY=1 ${deny} ${w} --root "$root")" = ran ] || fail "no stand-down under the filter"
+              ! ${deny} ${w} --root "$root" >/dev/null 2>&1 || fail "ran under the filter without the signal"
+              set +e; SANDBOX_DELEGATED=1 ${w} --root "$root" >/dev/null 2>&1; rc=$?; set -e
               [ "$rc" = 126 ] || fail "the signal where nesting works: expected 126, got $rc"
               touch $out
             '';
