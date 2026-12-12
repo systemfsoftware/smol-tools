@@ -238,6 +238,10 @@ network denied and read-only access to the root.
 The conformance workflow runs the same probe raw and sandboxed and asserts no
 network, no host environment, no host `$HOME`, and no writes outside `/tmp`.
 
+### Inside another sandbox
+
+Some outer sandboxes forbid nested namespaces, and there `bwrap` dies with `Failed to make / slave`. The wrapper stands down only when two things hold: the outer sandbox sets `SANDBOX_DELEGATED=1`, and creating a namespace fails. It then runs the tool on the checked directory with a scrubbed environment. The decision comes from [tool-sandbox](https://github.com/systemfsoftware/tool-sandbox)'s `delegationGate`. With the signal set where nesting works, it exits 126. `checks.<system>.sandbox-stands-down` proves all three cases under a filter that denies the namespace calls.
+
 ### Ubuntu 24.04 and later
 
 An unprivileged `bubblewrap` needs unprivileged user namespaces. Ubuntu 24.04 and

@@ -217,7 +217,8 @@
       "inputs": {
         "importPnpmLock": "importPnpmLock",
         "nixpkgs": "nixpkgs",
-        "pnpm-release-management": "pnpm-release-management"
+        "pnpm-release-management": "pnpm-release-management",
+        "tool-sandbox": "tool-sandbox"
       }
     },
     "rust-overlay": {
@@ -308,6 +309,26 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "tool-sandbox": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797112377,
+        "narHash": "sha256-gZnUiymjwVJYAFI0rxnTFs0ZF+U+gyikTbfJSjqo/t8=",
+        "owner": "systemfsoftware",
+        "repo": "tool-sandbox",
+        "rev": "8c88533f412b7f9529a927e11797f4d3769daf9d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "systemfsoftware",
+        "repo": "tool-sandbox",
         "type": "github"
       }
     }

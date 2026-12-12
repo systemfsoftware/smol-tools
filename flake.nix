@@ -17,10 +17,14 @@
       url = "github:systemfsoftware/pnpm-release-management/3da32f4fa6f01af0a9a0cdab5cc8eb5d134b2de3";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    tool-sandbox = {
+      url = "github:systemfsoftware/tool-sandbox";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
-    { self, nixpkgs, importPnpmLock, pnpm-release-management }:
+    { self, nixpkgs, importPnpmLock, pnpm-release-management, tool-sandbox }:
     let
       lib = nixpkgs.lib;
       systems = [
@@ -30,7 +34,7 @@
       ];
       forEachSystem = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
-      mkSandbox = pkgs: import ./nix/sandbox.nix { inherit pkgs; };
+      mkSandbox = pkgs: import ./nix/sandbox.nix { inherit pkgs; delegationGate = tool-sandbox.lib.delegationGate pkgs; };
 
       buildFor =
         pkgs:
@@ -172,6 +176,30 @@
           pkg-layers = built.pkg-layers;
           sandbox-probe = built.probe;
           sandbox-probe-raw = built.probeRaw;
+        }
+        // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          # Inside an outer sandbox that denies namespaces, the wrapper stands down only on
+          # SANDBOX_DELEGATED=1 with a scrubbed environment, fails closed without it, and
+          # refuses the signal where nesting works.
+          sandbox-stands-down =
+            let
+              tool = pkgs.writeShellScript "standdown-tool" ''
+                [ -z "''${STANDDOWN_CANARY-}" ] || { echo "kept the caller's environment" >&2; exit 3; }
+                [ "$PWD" = "$1" ] || { echo "ran in $PWD, not the root $1" >&2; exit 4; }
+                echo ran
+              '';
+              w = "${mkSandbox pkgs { name = "standdown"; binary = "${tool}"; cwdMode = "required"; }}/bin/standdown";
+              deny = "${tool-sandbox.lib.seccompDenyNs pkgs}/bin/seccomp-deny-ns";
+            in
+            pkgs.runCommand "sandbox-stands-down" { } ''
+              fail() { echo "sandbox-stands-down: $*" >&2; exit 1; }
+              mkdir work && cd work && root="$(pwd -P)"
+              [ "$(SANDBOX_DELEGATED=1 STANDDOWN_CANARY=1 ${deny} ${w} "$root")" = ran ] || fail "no stand-down under the filter"
+              ! ${deny} ${w} "$root" >/dev/null 2>&1 || fail "ran under the filter without the signal"
+              set +e; SANDBOX_DELEGATED=1 ${w} "$root" >/dev/null 2>&1; rc=$?; set -e
+              [ "$rc" = 126 ] || fail "the signal where nesting works: expected 126, got $rc"
+              touch $out
+            '';
         }
       );
 
